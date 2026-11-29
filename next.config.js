@@ -13,7 +13,6 @@ const withPWA = require('next-pwa')({
     /_next\/static\/.*\/.*\.mjs$/,
     /_next\/static\/.*\/.*\.css$/,
     /test-mobile-images/, // Exclude test pages from service worker
-    /api\/proxy-image/, // Exclude proxy API from service worker
     /api\/optimized-images/, // Exclude optimized images API from service worker
     /api\/albums/, // Exclude albums API from service worker to prevent decoding issues
     /api\/parsed-feeds/, // Exclude parsed-feeds API from service worker

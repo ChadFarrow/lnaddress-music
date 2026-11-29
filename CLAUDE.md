@@ -62,14 +62,9 @@ data/feeds.json (feed URLs) → RSS parsing (lib/rss-parser.ts) → data/parsed-
 - There is no `/api/fetch-rss` and no `/api/podcastindex` (removed 2026-11-25: it signed any caller-chosen Podcast Index endpoint with the server key). `/api/podcastindex/search` and `/api/discover/fountain-music` were removed on 2026-11-29: they signed Podcast Index searches with the server key for any caller, and nothing in the site called them. Discovery runs as a script (`scripts/discover-new-fountain-feeds.ts`). The only route that signs a Podcast Index request is `/api/cron/refresh-feeds` (one fixed search; it answers 401 without `Authorization: Bearer <CRON_SECRET>`, which is set on Vercel). `test/podcastindex-routes.test.ts` fails when another file in `app/` signs one.
 - Tests: `test/feed-fetch.test.ts` and `test/rss-parser-guard.test.ts`. `npm test` loads `test/support/resolve-ts.mjs`, a test-only hook that adds `.ts` to the parser's extensionless relative imports, maps `@/` to the repo root and `next/server` to `next/server.js`, so a test can import a route handler as it is.
 
-### Media proxies (`lib/proxy-guard.ts`)
+### No media proxies
 
-`/api/proxy-image` and `/api/proxy-video` (Cloudflare Stream only) fetch a caller-chosen URL on the server, so both go through `fetchProxyTarget` (since 2026-11-29; before, a plain `fetch` followed any redirect, an SSRF). Nothing in the site calls either one (checked 2026-11-29): `components/CDNImage.tsx`, the art fallback that used `/api/proxy-image`, is imported nowhere, and `extractColorsFromImage` in `lib/color-utils.ts` is never called (Now Playing reads precomputed colors from `/data/albums-with-colors.json`). Covers load through Next's `/_next/image`.
-
-- HTTPS on the way in (`validateProxyTarget`). Every hop, the first one too, gets the feed fetch's checks (`assertSafeFetchUrl` and `assertResolvedHostSafe` from `lib/safe-fetch.ts`) plus IPv6 multicast `ff00::/8`, which the recipe list lacks. The multicast rule checks the address as written on each hop; a name whose DNS answer is multicast fails at connect. Redirects are followed by hand (`redirect: 'manual'`), at most 5. `safeFetch` is not used: its hop loop cannot add the multicast rule.
-- One time limit over connection, redirects and body (15 s image, 30 s video); a declared `Content-Length` over the cap is refused, and the body is counted as it streams (64 MB image, 200 MB video). Failures answer one fixed text (403 `Destination not allowed`, 502 `Too many redirects`, 504, 502), never the host.
-- The answer is same-origin, so the type is an allow list (`isAllowedMediaType`): `image/*` for the image route; `video/*`, `audio/*` and the two mpegurl types for video. A missing type or `application/octet-stream` also passes (the image route keeps its `image/jpeg` default). Anything else (a page, a script, `text/xsl`, JSON …) gets 415. `nosniff` always; SVG also gets a sandbox CSP.
-- Tests: `test/media-proxy.test.ts` runs both route handlers with a stub `fetch`. The video cases resolve the allowed host and skip without DNS.
+There is no `/api/proxy-image` and no `/api/proxy-video` (removed 2026-11-29, Chad: "lnaddress-proxies: remove"). Both fetched a caller-chosen URL on the server, and nothing in the site called them: their only callers were `components/CDNImage.tsx` (imported nowhere) and `extractColorsFromImage` in `lib/color-utils.ts` (never called). `lib/proxy-guard.ts`, their redirect-hop guard, went with them; the feed fetches keep their own guard in `lib/safe-fetch.ts`. Covers load through Next's `/_next/image`, and Now Playing reads precomputed colors from `/data/albums-with-colors.json`. Before you add a route that fetches a URL from the request, ask whether the browser can load it directly; if not, send every hop through `lib/safe-fetch.ts` checks (the removed guard is in git at 07d829f).
 
 ### One User-Agent for every server request (`lib/user-agent.js`)
 
@@ -78,7 +73,6 @@ Every request that server code or a script sends to another host says `lnaddress
 - The file is CommonJS, so the Next build, `npm test` and the plain-`node` scripts all load it. It reads `package.json`, so keep it out of client code. From `lib/`, import `./user-agent.js` with the extension: the `npm test` resolve hook adds `.ts` only.
 - Browser fetches keep the browser's own header; code cannot set it there.
 - A fork of this template sends this name and link until it edits the file.
-- `/api/proxy-video` keeps `Origin`/`Referer: https://re.podtards.com`. Those are not User-Agent strings and were left as they were.
 - `test/user-agent.test.ts` asserts the form, the version and the link, and fails on any other `'User-Agent': '…'` literal in `app/`, `lib/`, `scripts/`, `utils/` and `hooks/`. `CHECK_LINK=1 npm test` also checks that the link answers 200.
 
 ### Provider Hierarchy (app/layout.tsx)
@@ -123,7 +117,7 @@ The route is not an open signer (`lib/boost-note-guard.ts`, tests in `test/boost
 
 ### Key Directories
 
-- `app/api/` — 20+ API routes (albums, feeds, auth, admin, cron, proxy endpoints)
+- `app/api/` — 20+ API routes (albums, feeds, auth, admin, cron, images)
 - `components/` — 34 React components (album cards, player, payment modals, wallet UIs)
 - `contexts/` — React context providers (Audio, BitcoinConnect, Lightning, Auth)
 - `hooks/` — Custom hooks (useAutoBoost, useBreez, useNWC, useBoostToNostr, usePlaylist)
@@ -192,5 +186,5 @@ See `env.lightning.template` and `env.basic.template` for full variable lists. T
 - Constants centralized in `lib/constants.ts` (payment amounts, TLV types, storage keys, cache TTLs)
 - Heavy use of `dynamic()` imports with `ssr: false` for wallet/payment components
 - `package.json` `overrides` gives `next` the top-level `postcss`: Next 15.5 pins `postcss` 8.4.31, which has high advisories (fixed in 8.5.23). Remove the override when Next itself depends on `postcss` >= 8.5.23 (Next 16.4.6 does).
-- Since Next 15.5.29 (GHSA-pc58-hwjq-p385), a route-handler response loses its `Content-Length`, `Content-Encoding` and `Transfer-Encoding` headers. Never gzip a body yourself in a route handler: the browser gets gzip bytes with no `Content-Encoding`. The image routes (`/api/proxy-image`, `/api/optimized-images`) now send chunked responses with no `Content-Length`; the bodies are unchanged. Without `Content-Length`, the Vercel edge cache answers a `Range` request with 200 and the full body, not 206. Images do not need `Range`, but audio and video seeking does: do not send media through a route handler.
+- Since Next 15.5.29 (GHSA-pc58-hwjq-p385), a route-handler response loses its `Content-Length`, `Content-Encoding` and `Transfer-Encoding` headers. Never gzip a body yourself in a route handler: the browser gets gzip bytes with no `Content-Encoding`. The image route `/api/optimized-images` now sends chunked responses with no `Content-Length`; the bodies are unchanged. Without `Content-Length`, the Vercel edge cache answers a `Range` request with 200 and the full body, not 206. Images do not need `Range`, but audio and video seeking does: do not send media through a route handler.
 - Git: Quote paths with brackets in shell commands (e.g., `git add "app/album/[id]/AlbumDetailClient.tsx"`) — zsh treats `[]` as glob patterns
