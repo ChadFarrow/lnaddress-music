@@ -3,7 +3,8 @@ import {
   validateProxyTarget,
   fetchProxyTarget,
   forwardableLength,
-  isActiveContentType,
+  isAllowedMediaType,
+  IMAGE_TYPES,
   hardeningHeadersFor,
   MEDIA_LIMITS,
 } from '@/lib/proxy-guard';
@@ -37,9 +38,9 @@ export async function GET(request: NextRequest) {
     }
 
     // The response is served from this origin: an upstream page or script
-    // passed through would run as this site.
+    // passed through would run as this site. Only images get past here.
     const upstreamType = response.headers.get('content-type');
-    if (isActiveContentType(upstreamType)) {
+    if (!isAllowedMediaType(upstreamType, IMAGE_TYPES)) {
       await fetched.body?.cancel().catch(() => {});
       return NextResponse.json(
         { success: false, error: 'Upstream response is not an image' },

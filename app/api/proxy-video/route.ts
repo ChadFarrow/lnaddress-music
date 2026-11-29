@@ -3,11 +3,12 @@ import {
   validateProxyTarget,
   fetchProxyTarget,
   forwardableLength,
-  isActiveContentType,
+  isAllowedMediaType,
+  VIDEO_TYPES,
   MEDIA_LIMITS,
 } from '@/lib/proxy-guard';
 
-// Nothing in the site calls this route on 2026-11-29; it is kept for forks.
+// Nothing in the site calls this route (2026-11-29).
 // Only Cloudflare Stream for now. The allow list applies to the URL the caller
 // gives; a redirect from there may go to another host, and every hop gets the
 // address check in fetchProxyTarget.
@@ -59,9 +60,9 @@ export async function GET(request: NextRequest) {
       }, { status: response.status });
     }
 
-    // Same-origin response: refuse anything a browser would run or render.
+    // Same-origin response: only playlists and media segments pass.
     const upstreamType = response.headers.get('Content-Type');
-    if (isActiveContentType(upstreamType)) {
+    if (!isAllowedMediaType(upstreamType, VIDEO_TYPES)) {
       await fetched.body?.cancel().catch(() => {});
       return NextResponse.json({ error: 'Upstream response is not a video file' }, { status: 415 });
     }

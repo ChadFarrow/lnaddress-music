@@ -12,7 +12,10 @@
  *   RFC 1918, link-local and cloud metadata, the other special-use ranges, IPv6
  *   in every spelling, and every address DNS returns. That file is a
  *   byte-identical copy of the PC20-Nostr recipe and has no rule for IPv6
- *   multicast (ff00::/8), so `isIPv6Multicast` adds it here. Redirects are
+ *   multicast (ff00::/8), so `isIPv6Multicast` adds it here, for the address
+ *   as written on each hop. A name whose DNS answer is multicast is not
+ *   refused by name; TCP cannot connect to a multicast address, so it fails at
+ *   connect. Redirects are
  *   followed by hand (`redirect: 'manual'`), and each hop is checked before it
  *   gets a request. `safeFetch` is not used, because its own hop loop cannot
  *   add the multicast rule.
@@ -23,8 +26,8 @@
  * - **Size limit.** A declared `Content-Length` over the cap is refused before
  *   the body is read, and the body is counted as it streams through.
  * - **Media type.** The response is same-origin, so an upstream page or script
- *   passed through would run as this site. `isActiveContentType` names the
- *   types a route must refuse; `hardeningHeadersFor` sandboxes SVG.
+ *   passed through would run as this site. `isAllowedMediaType` passes only
+ *   the types a route serves; `hardeningHeadersFor` sandboxes SVG.
  *
  * Pattern from ITDV-Lightning #23 (lib/proxy-guard.ts), with the multicast
  * check moved into the hop loop: ITDV checks it on the first URL only.
@@ -196,27 +199,24 @@ export function forwardableLength(response: Response): string | null {
   return response.headers.get('content-length');
 }
 
-/** Types a browser runs or shows as a document. Served from this origin, each one is an XSS. */
-const ACTIVE_CONTENT_TYPES = [
-  'text/html',
-  'application/xhtml',
-  'text/xml',
-  'application/xml',
-  'text/javascript',
-  'application/javascript',
-  'application/ecmascript',
-  'text/ecmascript',
-  'application/pdf',
-];
+/** What `/api/proxy-image` serves: images. */
+export const IMAGE_TYPES = ['image/'] as const;
+
+/** What `/api/proxy-video` serves: HLS playlists and segments. */
+export const VIDEO_TYPES = ['video/', 'audio/', 'application/vnd.apple.mpegurl', 'application/x-mpegurl'] as const;
 
 /**
- * Must a proxy refuse this upstream type? Only the active types: a missing
- * type or `application/octet-stream` still passes, because real art hosts send
- * those and the image route has always defaulted a missing type to image/jpeg.
+ * May a proxy pass this upstream type on? An allow list, not a deny list: the
+ * answer is same-origin, and a deny list misses types a browser renders as a
+ * document (`text/xsl`, `application/rdf+xml`, `application/mathml+xml` …).
+ * A missing type and `application/octet-stream` pass too, because real hosts
+ * send them and a browser runs neither; the image route has always defaulted a
+ * missing type to image/jpeg.
  */
-export function isActiveContentType(contentType: string | null): boolean {
+export function isAllowedMediaType(contentType: string | null, allowedPrefixes: readonly string[]): boolean {
   const mediaType = (contentType || '').split(';')[0].trim().toLowerCase();
-  return ACTIVE_CONTENT_TYPES.some((t) => mediaType.startsWith(t));
+  if (!mediaType || mediaType === 'application/octet-stream') return true;
+  return allowedPrefixes.some((prefix) => mediaType.startsWith(prefix));
 }
 
 /**

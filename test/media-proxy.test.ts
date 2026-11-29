@@ -226,9 +226,17 @@ test('image: an upstream error status is passed on', async (t) => {
 test('image: a page or a script is refused; an SVG is sandboxed; no type still works', async (t) => {
   t.after(() => { globalThis.fetch = realFetch; });
   t.after(quiet());
-  for (const type of ['text/html; charset=utf-8', 'application/javascript', 'application/xhtml+xml', 'text/xml']) {
+  for (const type of [
+    'text/html; charset=utf-8', 'application/javascript', 'application/xhtml+xml', 'text/xml',
+    'text/xsl', 'application/rdf+xml', 'application/mathml+xml', 'application/vnd.wap.xhtml+xml',
+    'text/plain', 'application/json', 'video/mp4',
+  ]) {
     stubFetch(() => new Response('<script>alert(1)</script>', { headers: { 'content-type': type } }));
     assert.equal((await image(`${PUBLIC}/art.png`)).status, 415, type);
+  }
+  for (const type of ['image/png', 'image/webp', 'image/gif', 'application/octet-stream']) {
+    stubFetch(() => new Response(PNG, { headers: { 'content-type': type } }));
+    assert.equal((await image(`${PUBLIC}/art.png`)).status, 200, type);
   }
 
   stubFetch(() => new Response('<svg xmlns="http://www.w3.org/2000/svg"/>', { headers: { 'content-type': 'image/svg+xml' } }));
@@ -305,6 +313,12 @@ test('video: a good redirect is followed; too many are refused; a page is refuse
   assert.equal(res.status, 502);
   assert.equal(calls.length, 6);
 
-  stubFetch(() => new Response('<script>alert(1)</script>', { headers: { 'content-type': 'text/html' } }));
-  assert.equal((await video(`${VIDEO}/abc/watch`)).status, 415);
+  for (const type of ['text/html', 'text/xsl', 'application/rdf+xml', 'image/svg+xml', 'application/json']) {
+    stubFetch(() => new Response('<script>alert(1)</script>', { headers: { 'content-type': type } }));
+    assert.equal((await video(`${VIDEO}/abc/watch`)).status, 415, type);
+  }
+  for (const type of ['video/mp4', 'video/mp2t', 'audio/mp4', 'application/vnd.apple.mpegurl', 'application/x-mpegURL', 'application/octet-stream']) {
+    stubFetch(() => new Response('x', { headers: { 'content-type': type } }));
+    assert.equal((await video(`${VIDEO}/abc/seg.mp4`)).status, 200, type);
+  }
 });
