@@ -1,88 +1,78 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { USER_AGENT } from '@/lib/user-agent';
+import {
+  validateProxyTarget,
+  fetchProxyTarget,
+  forwardableLength,
+  isActiveContentType,
+  hardeningHeadersFor,
+  MEDIA_LIMITS,
+} from '@/lib/proxy-guard';
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const imageUrl = searchParams.get('url');
-    
-    if (!imageUrl) {
-      return NextResponse.json({ 
-        success: false, 
-        error: 'Missing image URL parameter' 
-      }, { status: 400 });
+
+    // HTTPS only, and no private, local, link-local or multicast address as
+    // written. The fetch below checks again after DNS and on every redirect.
+    const target = validateProxyTarget(searchParams.get('url'));
+    if (!target.ok) {
+      return NextResponse.json({ success: false, error: target.error }, { status: target.status });
     }
 
-    // Validate URL
-    let url: URL;
-    try {
-      url = new URL(imageUrl);
-    } catch {
-      return NextResponse.json({ 
-        success: false, 
-        error: 'Invalid URL format' 
-      }, { status: 400 });
-    }
-
-    // Only allow HTTPS URLs for security
-    if (url.protocol !== 'https:') {
-      return NextResponse.json({ 
-        success: false, 
-        error: 'Only HTTPS URLs are allowed' 
-      }, { status: 400 });
-    }
-
-    // Fetch the image
-    const response = await fetch(imageUrl, {
-      headers: {
-        'User-Agent': USER_AGENT,
-        'Accept': 'image/*',
-        'Accept-Encoding': 'gzip, deflate, br',
-      },
-      // Add timeout
-      signal: AbortSignal.timeout(15000), // 15 second timeout
+    // 15 s over the connection, every redirect and the body; 64 MB, counted.
+    const fetched = await fetchProxyTarget(target.url, MEDIA_LIMITS.image, {
+      headers: { Accept: 'image/*' },
     });
+    if (!fetched.ok) {
+      return NextResponse.json({ success: false, error: fetched.error }, { status: fetched.status });
+    }
+    const response = fetched.response;
 
     if (!response.ok) {
-      return NextResponse.json({ 
-        success: false, 
-        error: `Failed to fetch image: ${response.status} ${response.statusText}` 
+      await fetched.body?.cancel().catch(() => {});
+      return NextResponse.json({
+        success: false,
+        error: `Failed to fetch image: ${response.status} ${response.statusText}`
       }, { status: response.status });
     }
 
-    // Get the image data
-    const imageBuffer = await response.arrayBuffer();
-    const contentType = response.headers.get('content-type') || 'image/jpeg';
+    // The response is served from this origin: an upstream page or script
+    // passed through would run as this site.
+    const upstreamType = response.headers.get('content-type');
+    if (isActiveContentType(upstreamType)) {
+      await fetched.body?.cancel().catch(() => {});
+      return NextResponse.json(
+        { success: false, error: 'Upstream response is not an image' },
+        { status: 415 }
+      );
+    }
+    const contentType = upstreamType || 'image/jpeg';
 
     // Set headers for image serving
     const headers = new Headers();
     headers.set('Content-Type', contentType);
-    headers.set('Content-Length', imageBuffer.byteLength.toString());
+    const contentLength = forwardableLength(response);
+    if (contentLength) headers.set('Content-Length', contentLength);
     headers.set('Cache-Control', 'public, max-age=3600, s-maxage=86400'); // 1 hour client, 24 hours CDN
     headers.set('Access-Control-Allow-Origin', '*');
     headers.set('Access-Control-Allow-Methods', 'GET, HEAD');
     headers.set('X-Image-Proxy', 're.podtards.com');
     headers.set('Vary', 'Accept-Encoding');
+    for (const [key, value] of Object.entries(hardeningHeadersFor(contentType))) {
+      headers.set(key, value);
+    }
 
-    return new NextResponse(imageBuffer, {
+    // Streamed, and counted on the way through: it stops at the size limit.
+    return new NextResponse(fetched.body, {
       status: 200,
       headers
     });
 
   } catch (error) {
+    // Fetch failures are answered above. Do not echo the message: it can name
+    // the upstream host.
     console.error('Image proxy error:', error);
-    
-    if (error instanceof Error && error.name === 'TimeoutError') {
-      return NextResponse.json({ 
-        success: false, 
-        error: 'Image fetch timeout' 
-      }, { status: 408 });
-    }
-
-    return NextResponse.json({ 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Unknown error' 
-    }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Image proxy error' }, { status: 500 });
   }
 }
 
