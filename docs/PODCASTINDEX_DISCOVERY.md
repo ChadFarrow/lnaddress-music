@@ -34,43 +34,21 @@ npm run dev
 
 ## Usage
 
-### Method 1: API Endpoint (Recommended)
+The key and the secret stay on your machine or the server. No API route of the site
+signs a Podcast Index request for a caller (see "Removed routes" below), so discovery
+runs as a script.
 
-Call the discovery endpoint to find Fountain.fm music feeds:
+### Method 1: Discovery Script (Recommended)
+
+Find fountain.fm music feeds that are not yet in `data/feeds.json`
+(`/podcasts/bymedium?medium=music` and `/search/music/byterm?q=fountain`):
 
 ```bash
-curl http://localhost:3000/api/discover/fountain-music?max=50
+npx tsx scripts/discover-new-fountain-feeds.ts          # dry run
+npx tsx scripts/discover-new-fountain-feeds.ts --write  # add them to data/feeds.json
 ```
 
-Response:
-```json
-{
-  "success": true,
-  "total": 50,
-  "feeds": [
-    {
-      "id": 123456,
-      "title": "Flood Gates",
-      "artist": "Justin Lantrip",
-      "url": "https://feeds.fountain.fm/Pw6d3L9h2Itp3KxLpF3a",
-      "image": "https://...",
-      "feedConfig": {
-        "id": "Pw6d3L9h2Itp3KxLpF3a",
-        "originalUrl": "https://feeds.fountain.fm/Pw6d3L9h2Itp3KxLpF3a",
-        "type": "album",
-        "title": "Flood Gates",
-        "priority": "extended",
-        "status": "active",
-        "source": "podcastindex"
-      }
-    }
-  ]
-}
-```
-
-### Method 2: TypeScript Script
-
-Run the discovery script:
+### Method 2: Search Script
 
 ```bash
 npx ts-node scripts/search-fountain-music.ts
@@ -82,24 +60,19 @@ Or with custom max results:
 npx ts-node scripts/search-fountain-music.ts --max 100
 ```
 
-### Method 3: Generic Search API
+### Method 3: Daily Cron
 
-Search for any term with additional filters:
-
-```bash
-# Search by platform
-curl "http://localhost:3000/api/podcastindex/search?platform=fountain.fm&medium=music&max=20"
-
-# Search by query
-curl "http://localhost:3000/api/podcastindex/search?q=fountain.fm%20music&max=20"
-```
+`GET /api/cron/refresh-feeds` runs at 6 AM UTC (`vercel.json`). It searches Podcast Index
+for fountain.fm music with a fixed query and adds new feeds. Set `CRON_SECRET` on the host.
+With it set, the route answers 401 to a request without `Authorization: Bearer <CRON_SECRET>`;
+without it, anyone can run the route.
 
 ## Adding Discovered Feeds
 
 ### Option 1: Manual Addition
 
-1. Use the discovery endpoint to get feeds
-2. Copy the `feedConfig` objects from the response
+1. Run the discovery script (dry run) to list new feeds
+2. Copy the feed entries it prints
 3. Add them to `data/feeds.json`:
 
 ```json
@@ -137,27 +110,13 @@ curl -X POST http://localhost:3000/api/admin/feeds \
   }'
 ```
 
-## API Endpoints
+## Removed routes
 
-### Discover Fountain.fm Music
+### `/api/discover/fountain-music` and `/api/podcastindex/search` (removed 2026-11-29)
 
-```
-GET /api/discover/fountain-music?max=20
-```
-
-Returns fountain.fm music feeds with feed configuration ready to add.
-
-### Generic PodcastIndex Search
-
-```
-GET /api/podcastindex/search
-```
-
-Parameters:
-- `q` or `query`: Search term
-- `platform`: Filter by platform (e.g., "fountain.fm")
-- `medium`: Filter by medium (e.g., "music")
-- `max`: Maximum results (default: 20)
+Both routes signed a Podcast Index request with the server key for any caller, so
+anyone could spend the site's key and its rate limit through them. Nothing in the site
+called them; only this page named them. Use the scripts above.
 
 ### Feed via PodcastIndex (removed)
 
@@ -166,32 +125,6 @@ caller's `endpoint` into the Podcast Index URL and signed it with the server key
 anyone could call any Podcast Index endpoint on the site's quota. Nothing in the app
 called it, and its fallback called `/api/fetch-rss`, a route that never existed. The
 parser reads feeds directly on the server (`lib/feed-fetch.ts`).
-
-## Example: Finding Music Feeds
-
-### Example 1: Discover Fountain.fm Music
-
-```typescript
-// Using the discovery API
-const response = await fetch('/api/discover/fountain-music?max=50');
-const data = await response.json();
-
-// Get the feed configs ready to add
-const feedConfigs = data.feeds.map(feed => feed.feedConfig);
-
-// Add to feeds.json
-console.log(feedConfigs);
-```
-
-### Example 2: Search by Artist Name
-
-```typescript
-// Search for "Justin Lantrip" on fountain.fm
-const response = await fetch(
-  '/api/podcastindex/search?q=Justin%20Lantrip&platform=fountain.fm&max=10'
-);
-const data = await response.json();
-```
 
 ## Fountain.fm Feed Structure
 
