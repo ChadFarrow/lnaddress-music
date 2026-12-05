@@ -111,7 +111,9 @@ After payment, a boost is posted to Nostr as a kind 1 boost note (`lib/boost-to-
 
 The route is not an open signer (`lib/boost-note-guard.ts`, tests in `test/boost-note-guard.test.ts`): kind 1 boost-note shape only, built on the server; every GUID must be in the catalog (`data/parsed-feeds.json`, `data/feeds.json`), and at least one item or feed GUID is required; an image outside the catalog is dropped; amount 0–10,000,000 sats, comment ≤ 600 chars, body ≤ 16 KB; a cross-origin `Origin` is refused; 12 notes per minute per IP and 120 per minute per instance (in memory, so per Vercel instance). It cannot prove that a payment happened: anyone can still get a boost note about a catalog item with their own comment, within those limits. Changing the note format? Change `lib/boost-note.ts` and its test, so the server and the browser fallback stay the same.
 
-**BoostBox** (`lib/boostbox-service.ts`) — persistent boost metadata storage via [tardbox.com](https://tardbox.com). Before each payment, boost metadata is POSTed to BoostBox, which returns `{url, desc}`. The URL is embedded in the LUD-12 comment in Fountain-compatible format: `rss::payment::boost <boostbox_url> <user_message>`. Active by default (defaults to `https://tardbox.com`, API key must be set via `NEXT_PUBLIC_BOOSTBOX_API_KEY` env var). Fire-and-forget — failures are logged but never block payments.
+**BoostBox** (`lib/boostbox-service.ts`) — persistent boost metadata storage via [tardbox.com](https://tardbox.com). Before each payment, boost metadata is POSTed to BoostBox, which returns `{url, desc}`. The URL is embedded in the LUD-12 comment in Fountain-compatible format: `rss::payment::boost <boostbox_url> <user_message>`. Fire-and-forget — failures are logged but never block payments.
+
+**The BoostBox key is server-only (since 2026-12-05).** The browser POSTs the fields to this site's `POST /api/boostbox`, and the route stores the record on tardbox with `BOOSTBOX_API_KEY`: this app's own key, id `lnaddress-music` in tardbox's `BB_APP_KEYS`, scope `store`. Until then the browser sent the shared key as `NEXT_PUBLIC_BOOSTBOX_API_KEY`, so it was in the public bundle. Never give the key a `NEXT_PUBLIC_` prefix. The route (`lib/boostbox-guard.ts`, tests in `test/boostbox-route.test.ts`) builds the record field by field with type and length limits, sets `app_name` (`lnaddress music`) and `timestamp` itself, refuses a cross-origin `Origin` and a body over 8 KB, and allows 60 records a minute per IP and 600 per instance. It has no catalog check on purpose: the main-page album boost sends no GUID, and a stale `data/parsed-feeds.json` would drop a new album's record. tardbox logs each record under the key id, and the key is revoked by removing its entry from `BB_APP_KEYS`. Without the key the route answers 503 and payments go ahead without a record. A test fails when browser code reads `process.env.NEXT_PUBLIC_BOOSTBOX_API_KEY` again.
 
 **LNURL comment flow**: For `lnaddress` recipients, `LNURLService.getPaymentInvoice()` fetches LNURL metadata, appends `?comment=` to the callback URL (LUD-12), and returns a BOLT11 invoice. The comment is sent when the invoice is created, NOT when it's paid. The `commentAllowed` field from the LNURL endpoint determines max comment length (e.g., Alby allows 255 chars). Comments that exceed the limit are truncated; unsupported endpoints skip the comment silently.
 
@@ -157,10 +159,10 @@ NEXT_PUBLIC_ENABLE_LIGHTNING=true   # or false for basic mode
 JWT_SECRET=<any-secret>
 ```
 
-BoostBox config (API key required for boost metadata storage):
+BoostBox config (server-only; without the key no boost metadata is stored):
 ```
-NEXT_PUBLIC_BOOSTBOX_URL=https://tardbox.com       # default
-NEXT_PUBLIC_BOOSTBOX_API_KEY=your-api-key          # required
+BOOSTBOX_API_KEY=<this app's key>     # server-only, never NEXT_PUBLIC_; on Vercel Production only
+BOOSTBOX_URL=https://tardbox.com      # optional, the default
 ```
 
 Site Nostr key for boost notes (`node scripts/generate-nostr-keys.js` makes a pair):
