@@ -139,15 +139,15 @@ export default function RSSGuidePage() {
 
                 <div className="bg-black/70 rounded-lg p-6">
                   <h3 className="text-xl font-semibold mb-3 text-green-400">🏷️ Enhanced Metadata</h3>
-                  <p className="mb-3">Podcasting 2.0 adds rich metadata to RSS feeds:</p>
+                  <p className="mb-3">A Podcasting 2.0 music feed carries rich metadata. Category and explicit come from the iTunes namespace (<code>itunes:</code>), not from <code>podcast:</code>:</p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="bg-black/70 rounded-lg p-3">
                       <h4 className="font-semibold text-blue-400 mb-2">📋 Standard Tags</h4>
                       <ul className="text-sm space-y-1">
                         <li><code>podcast:guid</code> - Unique identifiers</li>
                         <li><code>podcast:medium</code> - Content type (music)</li>
-                        <li><code>podcast:category</code> - Genre classification</li>
-                        <li><code>podcast:explicit</code> - Content warnings</li>
+                        <li><code>itunes:category</code> - Genre classification</li>
+                        <li><code>itunes:explicit</code> - Content warnings</li>
                       </ul>
                     </div>
                     <div className="bg-black/70 rounded-lg p-3">
@@ -415,7 +415,7 @@ export default function RSSGuidePage() {
                   <p className="mb-3">Key RSS elements used by the platform:</p>
                   <div className="bg-black/70 rounded-lg p-4">
                     <pre className="text-sm text-gray-300 overflow-x-auto">
-{`<rss>
+{`<rss version="2.0" xmlns:podcast="https://podcastindex.org/namespace/1.0">
   <channel>
     <title>Album Title</title>
     <description>Album description</description>
