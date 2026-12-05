@@ -143,6 +143,7 @@ test('the route stores the record on tardbox with the server key and passes the 
   const h = new Headers(sent[0].init.headers);
   assert.equal(h.get('x-api-key'), KEY);
   assert.equal(h.get('user-agent'), USER_AGENT);
+  assert.equal(sent[0].init.redirect, 'error', 'no redirect: the key goes to BOOSTBOX_URL only');
   const record = JSON.parse(String(sent[0].init.body));
   assert.equal(record.app_name, BOOSTBOX_APP_NAME);
   assert.equal(record.feed_guid, '917393e3-1b1e-5cef-ace4-edaa54e1f810');
@@ -162,6 +163,12 @@ test('the route refuses another origin, a bad body and a large body before tardb
   assert.equal((await POST(request('not json'))).status, 400);
   assert.equal((await POST(request(body({ action: 'zap' })))).status, 400);
   assert.equal((await POST(request(body({ message: 'x'.repeat(BOOSTBOX_LIMITS.maxBodyBytes) })))).status, 413);
+  const big = new TextEncoder().encode('{"a":"' + 'x'.repeat(BOOSTBOX_LIMITS.maxBodyBytes) + '"}');
+  const chunked = new ReadableStream({ start(c) { c.enqueue(big.slice(0, 1000)); c.enqueue(big.slice(1000)); c.close(); } });
+  const noLength = new NextRequest('http://localhost:3000/api/boostbox', {
+    method: 'POST', headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'x-real-ip': '10.9.9.9' }, body: chunked, duplex: 'half'
+  } as any);
+  assert.equal((await POST(noLength)).status, 413, 'a large body with no Content-Length is refused while it streams');
   assert.equal(sent.length, 0);
 });
 

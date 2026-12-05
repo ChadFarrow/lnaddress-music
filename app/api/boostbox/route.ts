@@ -13,7 +13,7 @@
  * the route answers 503 and the payment goes ahead without a record, as before.
  */
 import { NextRequest, NextResponse } from 'next/server';
-import { buildBoostBoxRecord, readBoostBoxAnswer, BOOSTBOX_LIMITS } from '@/lib/boostbox-guard';
+import { buildBoostBoxRecord, readBoostBoxAnswer, readCappedBody, BOOSTBOX_LIMITS } from '@/lib/boostbox-guard';
 import { createSlidingWindowLimiter, isSameOrigin } from '@/lib/boost-note-guard';
 import { USER_AGENT } from '@/lib/user-agent';
 
@@ -47,11 +47,9 @@ export async function POST(request: NextRequest) {
     return json(429, { error: 'Too many boosts, try again later' }, { 'Retry-After': '60' });
   }
 
-  if (Number(request.headers.get('content-length') || 0) > BOOSTBOX_LIMITS.maxBodyBytes) {
-    return json(413, { error: 'Body too large' });
-  }
-  const text = await request.text();
-  if (text.length > BOOSTBOX_LIMITS.maxBodyBytes) return json(413, { error: 'Body too large' });
+  // Counted while it streams: a body with no Content-Length is not read past the cap.
+  const text = await readCappedBody(request, BOOSTBOX_LIMITS.maxBodyBytes);
+  if (text === null) return json(413, { error: 'Body too large' });
   let body: unknown;
   try {
     body = JSON.parse(text);
@@ -73,6 +71,8 @@ export async function POST(request: NextRequest) {
       },
       body: JSON.stringify(checked.record),
       cache: 'no-store',
+      // fetch keeps a custom header such as X-Api-Key on a redirect to another host.
+      redirect: 'error',
       signal: AbortSignal.timeout(TIMEOUT_MS)
     });
   } catch (error) {

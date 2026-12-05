@@ -107,6 +107,36 @@ export function buildBoostBoxRecord(body: unknown, now: Date = new Date()): Boos
   return { ok: true, record };
 }
 
+/**
+ * The request body as text, counted while it streams, or null past `maxBytes`. A body
+ * with no Content-Length is not read past the cap. Content-Length is only a fast path.
+ */
+export async function readCappedBody(request: Request, maxBytes: number): Promise<string | null> {
+  const declared = Number(request.headers.get('content-length') || 0);
+  if (declared > maxBytes) return null;
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  return new TextDecoder().decode(all);
+}
+
 /** tardbox's answer to a stored record, or null when it is not one. */
 export function readBoostBoxAnswer(body: unknown): { id: string; url: string; desc: string } | null {
   if (!isObject(body)) return null;
