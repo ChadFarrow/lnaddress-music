@@ -53,29 +53,41 @@ test('a stream is a record; any other action is refused', () => {
   }
 });
 
-test('amounts are whole msat from 1 sat to 10 million sats, the split at most the total', () => {
+test('amounts and split have tardbox\'s bounds only: whole msat >= 1, split >= 0', () => {
   const bad = (over: Record<string, unknown>) => !buildBoostBoxRecord(body(over)).ok;
-  assert.ok(bad({ value_msat: 999 }));
+  assert.ok(bad({ value_msat: 0 }));
   assert.ok(bad({ value_msat: 1000.5 }));
   assert.ok(bad({ value_msat: '90000' }));
   assert.ok(bad({ value_msat: -1000 }));
-  assert.ok(bad({ value_msat_total: BOOSTBOX_LIMITS.maxSats * 1000 + 1000 }));
-  assert.ok(bad({ value_msat: 200_000 }), 'one split above the whole boost');
-  assert.ok(bad({ split: 101 }));
+  assert.ok(bad({ value_msat_total: undefined }));
+  assert.ok(bad({ split: -1 }));
   assert.ok(bad({ split: Number.NaN }));
-  assert.ok(buildBoostBoxRecord(body({ value_msat: 1000, value_msat_total: BOOSTBOX_LIMITS.maxSats * 1000 })).ok);
+  assert.ok(bad({ split: '90' }));
+  // A split is a share count, not a percentage, and a fixedAmount can exceed the total.
+  assert.ok(buildBoostBoxRecord(body({ split: 9900 })).ok);
+  assert.ok(buildBoostBoxRecord(body({ value_msat: 200_000, value_msat_total: 100_000 })).ok);
+  assert.ok(buildBoostBoxRecord(body({ value_msat: 1, value_msat_total: 2_100_000_000_000_000 })).ok);
 });
 
-test('text fields: strings only, length limits, control characters removed', () => {
-  assert.ok(!buildBoostBoxRecord(body({ message: 'x'.repeat(1001) })).ok);
-  assert.ok(!buildBoostBoxRecord(body({ sender_name: 'x'.repeat(101) })).ok);
-  assert.ok(!buildBoostBoxRecord(body({ feed_guid: 'x'.repeat(257) })).ok);
-  assert.ok(!buildBoostBoxRecord(body({ message: { a: 1 } })).ok);
-  assert.ok(!buildBoostBoxRecord(body({ sender_name: 5 })).ok);
-  const r = buildBoostBoxRecord(body({ message: 'line one\nline\ttwo\u0007', sender_name: 'Sa\ntoshi' }));
+test('text fields: names and titles cut, ids too long or non-strings left out, control characters removed', () => {
+  const r = buildBoostBoxRecord(body({
+    message: 'm'.repeat(1500),
+    item_title: 't'.repeat(400),
+    recipient_name: 'n'.repeat(250),
+    feed_guid: 'g'.repeat(257),
+    recipient_address: 'a'.repeat(321),
+    sender_name: 5,
+    feed_title: { a: 1 }
+  }));
   assert.ok(r.ok);
-  assert.equal(r.record.message, 'line one\nlinetwo');
-  assert.equal(r.record.sender_name, 'Satoshi');
+  assert.equal(r.record.message, 'm'.repeat(BOOSTBOX_LIMITS.maxMessage));
+  assert.equal(r.record.item_title, 't'.repeat(BOOSTBOX_LIMITS.maxText));
+  assert.equal(r.record.recipient_name, 'n'.repeat(BOOSTBOX_LIMITS.maxName));
+  for (const k of ['feed_guid', 'recipient_address', 'sender_name', 'feed_title']) assert.ok(!(k in r.record), k);
+  const c = buildBoostBoxRecord(body({ message: 'line one\nline\ttwo\u0007', sender_name: 'Sa\ntoshi' }));
+  assert.ok(c.ok);
+  assert.equal(c.record.message, 'line one\nlinetwo');
+  assert.equal(c.record.sender_name, 'Satoshi');
 });
 
 test('only a record answer from tardbox is passed on', () => {
