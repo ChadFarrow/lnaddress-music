@@ -189,6 +189,7 @@ See `env.lightning.template` and `env.basic.template` for full variable lists. T
 - TypeScript throughout, React 18, Next.js 15 App Router
 - Tailwind CSS for styling (dark theme, `bg-gray-50` base)
 - Image optimization via Next.js Image with 20+ allowed domains in `next.config.js`
+- Every local image path that code names (`"/x.png"`, a CSS `url(/x.jpg)`) must exist in `public/`; `test/public-assets.test.ts` fails otherwise. The template conversion (b7bbf87) deleted the DoerfelVerse art but left six references, which answered 404 on the live site until 2026-12-10. Do not bring that art back: this is a generic template.
 - Constants centralized in `lib/constants.ts` (payment amounts, TLV types, storage keys, cache TTLs)
 - Heavy use of `dynamic()` imports with `ssr: false` for wallet/payment components
 - `package.json` `overrides` gives `next` the top-level `postcss`: Next 15.5 pins `postcss` 8.4.31, which has high advisories (fixed in 8.5.23). Remove the override when Next itself depends on `postcss` >= 8.5.23 (Next 16.4.6 does).
