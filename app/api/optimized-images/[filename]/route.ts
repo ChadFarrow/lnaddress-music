@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
+import { IMAGE_CONTENT_TYPES, resolveImageFile } from '@/lib/image-file-name';
 
 export async function GET(
   request: NextRequest,
@@ -9,10 +10,10 @@ export async function GET(
   try {
     const { filename } = await params;
     const optimizedDir = path.join(process.cwd(), 'data', 'optimized-images');
-    const filePath = path.join(optimizedDir, filename);
-    
-    // Check if optimized file exists
-    if (!fs.existsSync(filePath)) {
+
+    // Accept only a known image file name inside the folder.
+    const filePath = resolveImageFile(optimizedDir, filename);
+    if (!filePath) {
       return NextResponse.json({ 
         success: false, 
         error: 'Optimized image not found' 
@@ -24,24 +25,7 @@ export async function GET(
     const stats = fs.statSync(filePath);
     
     // Determine content type
-    const ext = path.extname(filename).toLowerCase();
-    let contentType = 'image/jpeg';
-    
-    switch (ext) {
-      case '.png':
-        contentType = 'image/png';
-        break;
-      case '.jpg':
-      case '.jpeg':
-        contentType = 'image/jpeg';
-        break;
-      case '.gif':
-        contentType = 'image/gif';
-        break;
-      case '.webp':
-        contentType = 'image/webp';
-        break;
-    }
+    const contentType = IMAGE_CONTENT_TYPES[path.extname(filePath).toLowerCase()] ?? 'image/jpeg';
     
     // Set headers with aggressive caching for optimized images
     const headers = new Headers();
@@ -64,7 +48,7 @@ export async function GET(
     console.error('Error serving optimized image:', error);
     return NextResponse.json({ 
       success: false, 
-      error: error instanceof Error ? error.message : 'Unknown error' 
+      error: 'Internal error' 
     }, { status: 500 });
   }
 }
