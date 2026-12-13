@@ -181,6 +181,7 @@ See `env.lightning.template` and `env.basic.template` for full variable lists. T
 
 - **Platform**: Vercel (read-only filesystem, in-memory RSS cache)
 - **Cron**: Daily feed refresh at 6 AM UTC (`vercel.json`)
+- **Vercel builds only `main`** (`vercel.json` `git.deploymentEnabled`; Chad, 2026-12-13: Vercel only hosts, tests run here). A PR gets no Vercel build; `.github/workflows/build.yml` runs `npm run build` on each PR. One branch's preview: add `"<branch>": true` on that branch only. Never `vercel deploy` from a checkout (it uploads untracked files such as a plain `.env`). Undo: delete the `git` block.
 - **PWA**: Auto-versioned via `scripts/auto-version-update.js` on deploy. Service worker caches aggressively — after deploying, users may need to hard-refresh (Cmd+Shift+R) or unregister the service worker (DevTools → Application → Service Workers) to see changes. Check chunk hashes in console vs build output to confirm which version is running.
 - **Capacitor**: Android build support via `@capacitor/android` (dev dependency)
 
